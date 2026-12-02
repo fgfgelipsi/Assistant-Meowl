@@ -214,6 +214,16 @@ public class MainActivity extends Activity {
         }
         root.addView(provs, fullWidth());
 
+        CheckBox fast = new CheckBox(this);
+        fast.setText("⚡ Быстрые ответы (без долгих размышлений). Выключи для сложных задач.");
+        fast.setTextSize(15);
+        fast.setTextColor(0xFF2A1E14);
+        fast.setChecked(prefs.getBoolean("fast", true));
+        fast.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("fast", on).apply());
+        LinearLayout.LayoutParams fp = fullWidth();
+        fp.topMargin = (int) (6 * d);
+        root.addView(fast, fp);
+
         keyLabel = new TextView(this);
         keyLabel.setTextSize(14);
         keyLabel.setTextColor(0xFF2A1E14);

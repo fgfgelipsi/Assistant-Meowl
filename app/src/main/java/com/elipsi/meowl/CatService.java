@@ -454,14 +454,16 @@ public class CatService extends Service {
                 + "на экране телефона и помогает с учёбой и любыми вопросами. Отвечай на языке вопроса, "
                 + "понятно, дружелюбно и по делу. Задачи решай по шагам и объясняй так, чтобы понял школьник. "
                 + "Пиши обычным текстом без Markdown: без звёздочек, решёток и таблиц. Формулы пиши просто, "
-                + "например x^2 + 3x = 10. Не пиши слишком длинно.";
+                + "например x^2 + 3x = 10. На приветствия и простые вопросы отвечай коротко, "
+                + "в 1-2 предложениях. Не пиши слишком длинно.";
+        final boolean fast = prefs.getBoolean("fast", true);
         final ArrayList<Ai.Msg> snapshot = new ArrayList<>(aiMsgs);
 
         io.execute(() -> {
             String answer;
             boolean ok;
             try {
-                answer = Ai.ask(p, key, model, system, snapshot);
+                answer = Ai.ask(p, key, model, system, snapshot, fast, soFar -> h.post(() -> onPartial(soFar)));
                 ok = true;
             } catch (Exception e) {
                 answer = e.getMessage() == null ? "Не получилось получить ответ" : e.getMessage();
@@ -473,15 +475,35 @@ public class CatService extends Service {
         });
     }
 
+    /** Ответ ещё печатается: показываем то, что уже пришло. */
+    private String[] streaming;
+
+    private void onPartial(String soFar) {
+        if (!busy) return;
+        if (streaming == null) {
+            streaming = new String[]{"bot", soFar};
+            chat.add(streaming);
+            panel.show();
+            panel.refreshChat();
+            setMode(HAPPY, 0.8f);
+        } else {
+            streaming[1] = soFar;
+            panel.updateLast(soFar);
+        }
+    }
+
     private void onAnswer(String answer, boolean ok) {
         busy = false;
+        String[] st = streaming;
+        streaming = null;
         if (ok) {
             aiMsgs.add(new Ai.Msg("assistant", answer, null));
-            chat.add(new String[]{"bot", answer});
+            if (st != null) st[1] = answer; else chat.add(new String[]{"bot", answer});
             setMode(HAPPY, 1.2f);
             say("Готово! 🦉", 1.5f);
         } else {
             if (!aiMsgs.isEmpty()) aiMsgs.remove(aiMsgs.size() - 1);
+            if (st != null) chat.remove(st);
             chat.add(new String[]{"sys", "⚠️ " + answer});
             setMode(IDLE, 2f);
             say("Ой, не вышло 😿", 1.5f);

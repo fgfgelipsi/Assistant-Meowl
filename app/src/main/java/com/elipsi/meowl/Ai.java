@@ -5,7 +5,9 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -75,10 +77,22 @@ public class Ai {
         return m.isEmpty() ? p.model : m;
     }
 
+    /** Сюда прилетает ответ по кусочкам, пока он печатается. */
+    public interface Listener {
+        void onText(String soFar);
+    }
+
     /** Отправить переписку и получить ответ (вызывать НЕ в главном потоке). */
-    public static String ask(Provider p, String key, String model, String system, List<Msg> msgs) throws Exception {
+    public static String ask(Provider p, String key, String model, String system, List<Msg> msgs,
+                             boolean fast, Listener listener) throws Exception {
         JSONObject body = new JSONObject();
         body.put("model", model);
+        body.put("stream", true);
+        if (fast) {
+            // быстрый режим: без долгих «размышлений»
+            if (p.id.equals("deepseek")) body.put("thinking", new JSONObject().put("type", "disabled"));
+            else if (p.id.equals("gemini") || p.id.equals("grok")) body.put("reasoning_effort", "low");
+        }
         JSONArray arr = new JSONArray();
         if (p.anthropic) {
             body.put("max_tokens", 1500);
@@ -139,33 +153,52 @@ public class Ai {
             byte[] out = body.toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = c.getOutputStream()) { os.write(out); }
             int code = c.getResponseCode();
-            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            String resp = readAll(is);
-            if (code >= 400) throw new Exception(friendlyError(p, code, errorMessage(resp)));
-
-            JSONObject j = new JSONObject(resp);
+            if (code >= 400) {
+                String resp = readAll(c.getErrorStream());
+                throw new Exception(friendlyError(p, code, errorMessage(resp)));
+            }
             StringBuilder sb = new StringBuilder();
-            if (p.anthropic) {
-                JSONArray content = j.getJSONArray("content");
-                for (int i = 0; i < content.length(); i++) {
-                    JSONObject b = content.getJSONObject(i);
-                    if ("text".equals(b.optString("type"))) sb.append(b.optString("text"));
-                }
-            } else {
-                JSONObject msg = j.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
-                Object content = msg.opt("content");
-                if (content instanceof JSONArray) {
-                    JSONArray ca = (JSONArray) content;
-                    for (int i = 0; i < ca.length(); i++) {
-                        JSONObject b = ca.optJSONObject(i);
-                        if (b != null) sb.append(b.optString("text"));
+            long lastPush = 0;
+            BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5).trim();
+                if (data.isEmpty()) continue;
+                if (data.equals("[DONE]")) break;
+                JSONObject j;
+                try { j = new JSONObject(data); } catch (Exception e) { continue; }
+                if (p.anthropic) {
+                    String type = j.optString("type");
+                    if (type.equals("content_block_delta")) {
+                        JSONObject dl = j.optJSONObject("delta");
+                        if (dl != null && "text_delta".equals(dl.optString("type"))) sb.append(dl.optString("text"));
+                    } else if (type.equals("error")) {
+                        JSONObject er = j.optJSONObject("error");
+                        String msg = er == null ? "" : er.optString("message");
+                        throw new Exception(friendlyError(p, 529, msg));
+                    } else if (type.equals("message_stop")) {
+                        break;
                     }
-                } else if (content != null && content != JSONObject.NULL) {
-                    sb.append(content.toString());
+                } else {
+                    if (j.has("error")) throw new Exception(friendlyError(p, 500, errorMessage(data)));
+                    JSONArray ch = j.optJSONArray("choices");
+                    if (ch == null || ch.length() == 0) continue;
+                    JSONObject dl = ch.getJSONObject(0).optJSONObject("delta");
+                    if (dl == null) continue;
+                    Object content = dl.opt("content");
+                    if (content instanceof String) sb.append((String) content);
+                }
+                long now = System.currentTimeMillis();
+                if (listener != null && sb.length() > 0 && now - lastPush > 120) {
+                    lastPush = now;
+                    listener.onText(clean(sb.toString()));
                 }
             }
+            br.close();
             String text = clean(sb.toString());
             if (text.isEmpty()) throw new Exception("Нейросеть прислала пустой ответ, попробуй ещё раз");
+            if (listener != null) listener.onText(text);
             return text;
         } catch (java.net.UnknownHostException e) {
             throw new Exception("Нет интернета");
@@ -213,7 +246,7 @@ public class Ai {
         return bo.toString("UTF-8");
     }
 
-    private static String clean(String t) {
+    public static String clean(String t) {
         t = t.replace("**", "").replace("__", "").replace("`", "");
         t = t.replaceAll("(?m)^#{1,6}\\s*", "");
         return t.trim();

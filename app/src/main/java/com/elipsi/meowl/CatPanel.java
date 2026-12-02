@@ -43,7 +43,7 @@ public class CatPanel {
     private TextView stats, title;
     private LinearLayout chatBox;
     private ScrollView scroll;
-    private TextView sendBtn, provLabel;
+    private TextView sendBtn, provLabel, lastBubble;
     private Theme t;
 
     public CatPanel(CatService svc, WindowManager wm) {
@@ -285,6 +285,7 @@ public class CatPanel {
         scroll = null;
         title = null;
         sendBtn = null;
+        lastBubble = null;
         provLabel = null;
     }
 
@@ -306,16 +307,32 @@ public class CatPanel {
                       + "Gemini…) в приложении Assistant Meowl, раздел «Нейросеть».";
             chatBox.addView(bubble(hello, false, true));
         }
+        lastBubble = null;
+        boolean last = false;
         for (String[] m : svc.chat) {
             chatBox.addView(bubble(m[1], "user".equals(m[0]), "sys".equals(m[0])));
+            last = "bot".equals(m[0]);
         }
-        if (svc.busy) chatBox.addView(bubble(svc.getName() + " думает… 🤔", false, true));
+        if (!last) lastBubble = null;
+        boolean typing = svc.busy && last;
+        if (svc.busy && !typing) chatBox.addView(bubble(svc.getName() + " думает… 🤔", false, true));
         if (sendBtn != null) sendBtn.setAlpha(svc.busy ? 0.5f : 1f);
+        scrollDown();
+    }
+
+    /** Обновить текст последнего ответа, пока он печатается. */
+    public void updateLast(String txt) {
+        if (lastBubble == null) { refreshChat(); return; }
+        lastBubble.setText(txt);
+        scrollDown();
+    }
+
+    private void scrollDown() {
         if (scroll != null && !svc.chat.isEmpty()) {
             scroll.post(() -> {
                 if (scroll != null && chatBox != null) {
                     View last = chatBox.getChildAt(chatBox.getChildCount() - 1);
-                    if (last != null) scroll.smoothScrollTo(0, Math.max(0, last.getTop()));
+                    if (last != null) scroll.scrollTo(0, Math.max(0, chatBox.getTop() + last.getBottom() - scroll.getHeight() + (int) (8 * d)));
                 }
             });
         }
@@ -327,6 +344,7 @@ public class CatPanel {
         b.setBackground(round(bg, 14, mine || sys ? 0 : t.border));
         b.setPadding((int) (12 * d), (int) (9 * d), (int) (12 * d), (int) (9 * d));
         b.setLineSpacing(2 * d, 1f);
+        if (!mine && !sys) lastBubble = b;
         b.setOnLongClickListener(v -> {
             try {
                 ClipboardManager cm = (ClipboardManager) svc.getSystemService(Context.CLIPBOARD_SERVICE);

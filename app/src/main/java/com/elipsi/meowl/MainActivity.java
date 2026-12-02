@@ -14,7 +14,15 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,7 +32,7 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
 
     private boolean wantStart = false;
-    private TextView status, sizeLabel;
+    private TextView status, sizeLabel, title;
     private SharedPreferences prefs;
     private CatView preview;
     private float d;
@@ -50,13 +58,13 @@ public class MainActivity extends Activity {
         root.setPadding(pad, (int) (40 * d), pad, pad);
         scroll.addView(root);
 
-        preview = new CatView(this);
+        preview = new CatView(this, prefs.getString("skin", "pixel"));
         float ph = 170 * d;
-        float pw = ph * CatView.SPRITE_W / CatView.SPRITE_H * CatView.W_PAD;
+        float pw = ph * 1.15f * CatView.W_PAD;
         root.addView(preview, new LinearLayout.LayoutParams((int) pw, (int) (ph * CatView.H_PAD)));
 
-        TextView title = new TextView(this);
-        title.setText("Assistant Meowl");
+        title = new TextView(this);
+        title.setText(prefs.getString("name", "Meowl"));
         title.setTextSize(30);
         title.setTextColor(0xFF2A1E14);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -64,8 +72,8 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView info = new TextView(this);
-        info.setText("Meowl бегает и летает поверх всех приложений и главного экрана. "
-                + "Зажми её — вылезет меню, где можно спросить что угодно по ДЗ (ответит Claude) и поиграть.");
+        info.setText("Бегает и летает поверх всех приложений и главного экрана. "
+                + "Зажми — вылезет меню: спроси что угодно по ДЗ (ответ появится прямо там), меняй скины и играй.");
         info.setTextSize(15);
         info.setTextColor(0xFF7A6250);
         info.setGravity(Gravity.CENTER);
@@ -117,15 +125,128 @@ public class MainActivity extends Activity {
         });
         root.addView(talk, fullWidth());
 
+        // ---- имя ----
+        root.addView(header("Имя"), fullWidth());
+        EditText nameEdit = new EditText(this);
+        nameEdit.setText(prefs.getString("name", "Meowl"));
+        nameEdit.setSingleLine(true);
+        nameEdit.setTextSize(17);
+        nameEdit.setTextColor(0xFF2A1E14);
+        nameEdit.setHint("Meowl");
+        nameEdit.setBackground(field());
+        nameEdit.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+        nameEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) {
+                String n = e.toString().trim();
+                prefs.edit().putString("name", n.isEmpty() ? "Meowl" : n).apply();
+                title.setText(n.isEmpty() ? "Meowl" : n);
+                nameDirty = true;
+            }
+        });
+        root.addView(nameEdit, fullWidth());
+
+        // ---- скины ----
+        root.addView(header("Скин"), fullWidth());
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        skinRow = new LinearLayout(this);
+        for (int i = 0; i < Skin.IDS.length; i++) {
+            final String id = Skin.IDS[i];
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+            cell.setTag(id);
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(Skin.thumbRes(id));
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cell.addView(iv, new LinearLayout.LayoutParams((int) (74 * d), (int) (84 * d)));
+            TextView nm = new TextView(this);
+            nm.setText(Skin.NAMES[i]);
+            nm.setTextSize(12);
+            nm.setTextColor(0xFF2A1E14);
+            nm.setGravity(Gravity.CENTER);
+            cell.addView(nm);
+            cell.setOnClickListener(v -> {
+                prefs.edit().putString("skin", id).apply();
+                preview.setSkin(id);
+                markSkins();
+                reloadService();
+            });
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sp.rightMargin = (int) (8 * d);
+            skinRow.addView(cell, sp);
+        }
+        hs.addView(skinRow);
+        root.addView(hs, fullWidth());
+        markSkins();
+
+        // ---- ответы прямо в Meowl ----
+        root.addView(header("Ответы прямо в Meowl"), fullWidth());
+        TextView aiInfo = new TextView(this);
+        aiInfo.setText("Чтобы Meowl отвечал сам, а не открывал Claude, нужен API-ключ Claude "
+                + "(начинается с sk-ant-). Его берут в консоли Anthropic. Ответы оплачиваются с баланса ключа, "
+                + "отдельно от подписки Claude.");
+        aiInfo.setTextSize(14);
+        aiInfo.setTextColor(0xFF7A6250);
+        aiInfo.setPadding(0, 0, 0, (int) (8 * d));
+        root.addView(aiInfo, fullWidth());
+
+        EditText keyEdit = new EditText(this);
+        keyEdit.setText(prefs.getString("apiKey", ""));
+        keyEdit.setHint("sk-ant-...");
+        keyEdit.setSingleLine(true);
+        keyEdit.setTextSize(15);
+        keyEdit.setTextColor(0xFF2A1E14);
+        keyEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        keyEdit.setBackground(field());
+        keyEdit.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+        keyEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) {
+                prefs.edit().putString("apiKey", e.toString().trim()).apply();
+            }
+        });
+        root.addView(keyEdit, fullWidth());
+
+        RadioGroup models = new RadioGroup(this);
+        String[][] ms = {
+                {"claude-opus-5-5", "Opus 5.5 — самый умный"},
+                {"claude-sonnet-5-5", "Sonnet 5.5 — быстрый и дешевле"},
+                {"claude-haiku-5-5", "Haiku 5.5 — самый быстрый и дешёвый"}};
+        String curModel = prefs.getString("model", "claude-opus-5-5");
+        for (String[] m : ms) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(m[1]);
+            rb.setTextSize(15);
+            rb.setTextColor(0xFF2A1E14);
+            rb.setId(View.generateViewId());
+            models.addView(rb);
+            if (m[0].equals(curModel)) rb.setChecked(true);
+            rb.setOnCheckedChangeListener((v, on) -> {
+                if (on) prefs.edit().putString("model", m[0]).apply();
+            });
+        }
+        root.addView(models, fullWidth());
+
+        root.addView(button("Где взять ключ?", 0xFFF3E2C7, 0xFF2A1E14, v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://console.anthropic.com/settings/keys")));
+            } catch (Exception ignored) { }
+        }));
+
         TextView how = new TextView(this);
         how.setText("Как играть:\n"
                 + "👆 Нажми — ударишь. Много ударов подряд — закружится голова, а если долго бить — обидится и убежит.\n"
                 + "✋ Потяни и брось — полетит и отскочит от краёв экрана.\n"
-                + "🫳 Зажми — меню: вопрос по ДЗ, покормить, погладить, танец, полёт, сон.\n"
+                + "🫳 Зажми — меню: вопрос по ДЗ, фото задания, скины, покормить, погладить, танец, полёт, сон.\n"
                 + "🐟 Не забывай кормить — проголодается и будет просить.\n"
                 + "😴 Если долго не трогать — уснёт. Нажми, чтобы разбудить.\n\n"
-                + "Вопрос откроется в Claude (приложение или сайт claude.ai) — отвечает через твой аккаунт. "
-                + "Текст вопроса ещё и копируется, чтобы его можно было вставить.");
+                + "Ответы приходят прямо в меню. Долгое нажатие на ответ — скопировать. 🧹 — начать новый чат.");
         how.setTextSize(14);
         how.setTextColor(0xFF5A4A3C);
         how.setLineSpacing(4 * d, 1f);
@@ -139,6 +260,40 @@ public class MainActivity extends Activity {
         root.addView(how, hp);
 
         setContentView(scroll);
+    }
+
+    private boolean nameDirty = false;
+    private LinearLayout skinRow;
+
+    private TextView header(String t) {
+        TextView h = new TextView(this);
+        h.setText(t);
+        h.setTextSize(17);
+        h.setTextColor(0xFF2A1E14);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setPadding(0, (int) (20 * d), 0, (int) (8 * d));
+        return h;
+    }
+
+    private GradientDrawable field() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setCornerRadius(14 * d);
+        g.setStroke((int) (2 * d), 0xFFE2CDB0);
+        return g;
+    }
+
+    private void markSkins() {
+        String cur = prefs.getString("skin", "pixel");
+        for (int i = 0; i < skinRow.getChildCount(); i++) {
+            View v = skinRow.getChildAt(i);
+            GradientDrawable g = new GradientDrawable();
+            boolean on = cur.equals(v.getTag());
+            g.setColor(on ? 0xFFFFE1B8 : 0xFFF8E8D0);
+            g.setCornerRadius(16 * d);
+            if (on) g.setStroke((int) (3 * d), 0xFFD9673F);
+            v.setBackground(g);
+        }
     }
 
     private void setSizeLabel(int dp) {
@@ -207,6 +362,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (nameDirty) { nameDirty = false; reloadService(); }
         preview.removeCallbacks(anim);
     }
 

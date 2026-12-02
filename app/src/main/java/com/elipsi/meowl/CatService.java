@@ -128,6 +128,7 @@ public class CatService extends Service {
             name = prefs.getString("name", "Meowl");
             String sk = prefs.getString("skin", "pixel");
             if (!sk.equals(cat.skin.id)) cat.setSkin(sk);
+            fx.setTheme(theme());
             applySize();
             startAsForeground();
         }
@@ -189,6 +190,7 @@ public class CatService extends Service {
         wm.addView(cat, lp);
 
         panel = new CatPanel(this, wm);
+        fx.setTheme(theme());
 
         lastMs = SystemClock.uptimeMillis();
         setMode(HAPPY, 1.2f);
@@ -371,21 +373,39 @@ public class CatService extends Service {
 
     // ---------------- действия из меню ----------------
 
-    // ---------------- вопросы к Claude прямо в Meowl ----------------
+    // ---------------- вопросы к нейросети прямо в Meowl ----------------
 
     /** То, что видно в чате: {"user"|"bot"|"sys", текст}. */
     public final ArrayList<String[]> chat = new ArrayList<>();
-    /** То, что уходит в API (с картинками). */
-    private final ArrayList<JSONObject> apiMsgs = new ArrayList<>();
+    /** То, что уходит в нейросеть (с картинками). */
+    private final ArrayList<Ai.Msg> aiMsgs = new ArrayList<>();
     public boolean busy = false;
 
+    public Ai.Provider provider() { return Ai.current(prefs); }
+
     public boolean hasKey() {
-        return prefs != null && !prefs.getString("apiKey", "").trim().isEmpty();
+        return prefs != null && !Ai.key(prefs, provider()).isEmpty();
+    }
+
+    /** Переключиться на следующую нейросеть, у которой есть ключ. */
+    public void nextProvider() {
+        Ai.Provider cur = provider();
+        int start = 0;
+        for (int i = 0; i < Ai.PROVIDERS.length; i++) if (Ai.PROVIDERS[i] == cur) start = i;
+        for (int k = 1; k <= Ai.PROVIDERS.length; k++) {
+            Ai.Provider p = Ai.PROVIDERS[(start + k) % Ai.PROVIDERS.length];
+            if (!Ai.key(prefs, p).isEmpty()) {
+                prefs.edit().putString("provider", p.id).apply();
+                say("Теперь отвечает " + p.name + " 🧠", 1.5f);
+                return;
+            }
+        }
+        say("Добавь ключи других нейросетей в приложении", 2f);
     }
 
     public void clearChat() {
         chat.clear();
-        apiMsgs.clear();
+        aiMsgs.clear();
         panel.refreshChat();
     }
 
@@ -404,38 +424,24 @@ public class CatService extends Service {
     public void askAi(String q, String imageB64) {
         q = q == null ? "" : q.trim();
         if (busy || (q.isEmpty() && imageB64 == null)) return;
-        String key = prefs.getString("apiKey", "").trim();
+        final Ai.Provider p = provider();
+        final String key = Ai.key(prefs, p);
         if (key.isEmpty()) {
-            chat.add(new String[]{"sys", "Чтобы я отвечала прямо тут, открой приложение Assistant Meowl и вставь "
-                    + "API-ключ Claude в разделе «Ответы прямо в " + name + "»."});
+            chat.add(new String[]{"sys", "Нет ключа для " + p.name + ". Открой приложение Assistant Meowl и вставь "
+                    + "API-ключ в разделе «Нейросеть»."});
             panel.show();
             panel.refreshChat();
             return;
         }
-        String shown = imageB64 != null ? "📷 " + (q.isEmpty() ? "Фото задания" : q) : q;
-        chat.add(new String[]{"user", shown});
-        JSONObject userMsg = new JSONObject();
-        try {
-            JSONArray content = new JSONArray();
-            if (imageB64 != null) {
-                JSONObject src = new JSONObject();
-                src.put("type", "base64");
-                src.put("media_type", "image/jpeg");
-                src.put("data", imageB64);
-                JSONObject img = new JSONObject();
-                img.put("type", "image");
-                img.put("source", src);
-                content.put(img);
-            }
-            JSONObject txt = new JSONObject();
-            txt.put("type", "text");
-            txt.put("text", q.isEmpty() ? "Помоги с этим заданием. Реши и объясни по шагам." : q);
-            content.put(txt);
-            userMsg.put("role", "user");
-            userMsg.put("content", content);
-        } catch (Exception ignored) { }
-        apiMsgs.add(userMsg);
-        while (apiMsgs.size() > 12) { apiMsgs.remove(0); apiMsgs.remove(0); }
+        if (imageB64 != null && !p.vision) {
+            chat.add(new String[]{"sys", p.name + " не умеет смотреть фото. Выбери Claude, ChatGPT или Gemini."});
+            panel.show();
+            panel.refreshChat();
+            return;
+        }
+        chat.add(new String[]{"user", imageB64 != null ? "📷 " + (q.isEmpty() ? "Фото задания" : q) : q});
+        aiMsgs.add(new Ai.Msg("user", q.isEmpty() ? "Помоги с этим заданием. Реши и объясни по шагам." : q, imageB64));
+        while (aiMsgs.size() > 12) { aiMsgs.remove(0); aiMsgs.remove(0); }
 
         busy = true;
         lastInteract = time;
@@ -443,26 +449,19 @@ public class CatService extends Service {
         say("Хм, дай подумать… 🤔", 2f);
         panel.refreshChat();
 
-        final String model = prefs.getString("model", "claude-opus-5-5");
-        final JSONObject body = new JSONObject();
-        try {
-            body.put("model", model);
-            body.put("max_tokens", 1500);
-            body.put("system", "Тебя зовут " + name + ". Ты милый помощник-котосова (кот и сова), который живёт "
-                    + "на экране телефона и помогает с учёбой и любыми вопросами. Отвечай на языке вопроса, "
-                    + "понятно, дружелюбно и по делу. Задачи решай по шагам и объясняй так, чтобы понял школьник. "
-                    + "Пиши обычным текстом без Markdown: без звёздочек, решёток и таблиц. Формулы пиши просто, "
-                    + "например x^2 + 3x = 10. Не пиши слишком длинно.");
-            JSONArray msgs = new JSONArray();
-            for (JSONObject m : apiMsgs) msgs.put(m);
-            body.put("messages", msgs);
-        } catch (Exception ignored) { }
+        final String model = Ai.model(prefs, p);
+        final String system = "Тебя зовут " + name + ". Ты милый помощник-котосова (кот и сова), который живёт "
+                + "на экране телефона и помогает с учёбой и любыми вопросами. Отвечай на языке вопроса, "
+                + "понятно, дружелюбно и по делу. Задачи решай по шагам и объясняй так, чтобы понял школьник. "
+                + "Пиши обычным текстом без Markdown: без звёздочек, решёток и таблиц. Формулы пиши просто, "
+                + "например x^2 + 3x = 10. Не пиши слишком длинно.";
+        final ArrayList<Ai.Msg> snapshot = new ArrayList<>(aiMsgs);
 
         io.execute(() -> {
             String answer;
             boolean ok;
             try {
-                answer = callApi(key, body);
+                answer = Ai.ask(p, key, model, system, snapshot);
                 ok = true;
             } catch (Exception e) {
                 answer = e.getMessage() == null ? "Не получилось получить ответ" : e.getMessage();
@@ -477,17 +476,12 @@ public class CatService extends Service {
     private void onAnswer(String answer, boolean ok) {
         busy = false;
         if (ok) {
-            try {
-                JSONObject m = new JSONObject();
-                m.put("role", "assistant");
-                m.put("content", answer);
-                apiMsgs.add(m);
-            } catch (Exception ignored) { }
+            aiMsgs.add(new Ai.Msg("assistant", answer, null));
             chat.add(new String[]{"bot", answer});
             setMode(HAPPY, 1.2f);
             say("Готово! 🦉", 1.5f);
         } else {
-            if (!apiMsgs.isEmpty()) apiMsgs.remove(apiMsgs.size() - 1);
+            if (!aiMsgs.isEmpty()) aiMsgs.remove(aiMsgs.size() - 1);
             chat.add(new String[]{"sys", "⚠️ " + answer});
             setMode(IDLE, 2f);
             say("Ой, не вышло 😿", 1.5f);
@@ -496,72 +490,12 @@ public class CatService extends Service {
         panel.refreshChat();
     }
 
-    private String callApi(String key, JSONObject body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(API_URL).openConnection();
-        try {
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(20000);
-            c.setReadTimeout(180000);
-            c.setDoOutput(true);
-            c.setRequestProperty("content-type", "application/json");
-            c.setRequestProperty("x-api-key", key);
-            c.setRequestProperty("anthropic-version", "2023-06-01");
-            byte[] out = body.toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream os = c.getOutputStream()) { os.write(out); }
-            int code = c.getResponseCode();
-            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            String resp = readAll(is);
-            if (code >= 400) {
-                String msg = "";
-                try { msg = new JSONObject(resp).getJSONObject("error").optString("message", ""); } catch (Exception ignored) { }
-                throw new Exception(friendlyError(code, msg));
-            }
-            JSONArray content = new JSONObject(resp).getJSONArray("content");
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < content.length(); i++) {
-                JSONObject b = content.getJSONObject(i);
-                if ("text".equals(b.optString("type"))) sb.append(b.optString("text"));
-            }
-            return clean(sb.toString());
-        } catch (java.net.UnknownHostException e) {
-            throw new Exception("Нет интернета");
-        } catch (java.net.SocketTimeoutException e) {
-            throw new Exception("Claude слишком долго думал, попробуй ещё раз");
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    private static String friendlyError(int code, String msg) {
-        String m = msg == null ? "" : msg.toLowerCase();
-        if (code == 401) return "Неправильный API-ключ. Проверь его в приложении.";
-        if (m.contains("credit") || m.contains("balance") || code == 402)
-            return "На API-ключе закончились деньги. Пополни баланс в консоли Anthropic.";
-        if (code == 429) return "Слишком много вопросов подряд, подожди минутку.";
-        if (code == 529 || code >= 500) return "Claude сейчас перегружен, попробуй ещё раз.";
-        if (code == 404 || m.contains("model")) return "Эта модель недоступна для ключа. Выбери другую в приложении. (" + msg + ")";
-        return "Ошибка " + code + (msg.isEmpty() ? "" : ": " + msg);
-    }
-
-    private static String readAll(InputStream is) throws Exception {
-        if (is == null) return "";
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
-        is.close();
-        return bo.toString("UTF-8");
-    }
-
-    private static String clean(String t) {
-        t = t.replace("**", "").replace("__", "").replace("`", "");
-        t = t.replaceAll("(?m)^#{1,6}\\s*", "");
-        return t.trim();
-    }
+    public Theme theme() { return Theme.of(cat.skin.id); }
 
     public void setSkin(String id) {
         prefs.edit().putString("skin", id).apply();
         cat.setSkin(id);
+        fx.setTheme(theme());
         applySize();
         setMode(HAPPY, 1f);
         say("Новый образ! ✨", 1.5f);

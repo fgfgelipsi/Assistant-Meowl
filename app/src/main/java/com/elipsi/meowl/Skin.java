@@ -7,8 +7,8 @@ import android.graphics.BitmapFactory;
 /** Скин Meowl: картинки частей тела + где у него шея, крылья и глаза. */
 public class Skin {
 
-    public static final String[] IDS = {"pixel", "photo", "xmas", "alien", "fat"};
-    public static final String[] NAMES = {"Пиксельный", "Настоящий", "Новогодний", "Инопланетный", "Пухляш"};
+    public static final String[] IDS = {"pixel", "xmas", "angel", "demon", "alien"};
+    public static final String[] NAMES = {"Обычный", "Новогодний", "Ангел", "Демон", "Инопланетянин"};
 
     public final String id;
     public final boolean pixel;
@@ -33,10 +33,10 @@ public class Skin {
 
     public static int thumbRes(String id) {
         switch (id) {
-            case "photo": return R.drawable.skin_photo_thumb;
             case "xmas": return R.drawable.skin_xmas_thumb;
+            case "angel": return R.drawable.skin_angel_thumb;
+            case "demon": return R.drawable.skin_demon_thumb;
             case "alien": return R.drawable.skin_alien_thumb;
-            case "fat": return R.drawable.skin_fat_thumb;
             default: return R.drawable.skin_pixel_thumb;
         }
     }
@@ -53,30 +53,31 @@ public class Skin {
         return s;
     }
 
-    // w, h, neckY, wlx, wly, wrx, wry, eyeL(cx,cy,rx,ry), eyeR(cx,cy,rx,ry), heightScale, hasWings
+    // w, h, neckY, wlx, wly, wrx, wry, eyeL(cx,cy,rx,ry), eyeR(cx,cy,rx,ry)
     private static float[] meta(String id) {
         switch (id) {
-            case "photo": return new float[]{292f, 560f, 172.8f, 20.8f, 212.7f, 229.1f, 181.6f, 72.7f, 94.8f, 19.1f, 19.1f, 170.1f, 98.4f, 20.8f, 19.9f, 1.0f, 1f};
-            case "xmas": return new float[]{324f, 560f, 222.5f, 25.1f, 267.1f, 257.3f, 254.9f, 81.7f, 141.6f, 19.4f, 19.4f, 183.7f, 144.0f, 21.8f, 20.2f, 1.0f, 1f};
-            case "alien": return new float[]{323f, 560f, 217.0f, 22.6f, 245.3f, 270.3f, 228.8f, 83.5f, 134.9f, 24.1f, 17.5f, 195.8f, 137.8f, 29.3f, 17.9f, 1.0f, 1f};
-            case "fat": return new float[]{609f, 560f, 252.7f, 0f, 0f, 0f, 0f, 191.7f, 127.4f, 48.2f, 48.2f, 364.1f, 153.1f, 58.9f, 56.7f, 0.62f, 0f};
+            case "xmas": return new float[]{282f, 560f, 189.5f, 22.9f, 242.1f, 202.0f, 245.9f, 66.7f, 117.0f, 21.0f, 21.0f, 148.7f, 117.0f, 21.0f, 21.0f};
+            case "angel": return new float[]{395f, 560f, 212.8f, 115.9f, 159.6f, 279.6f, 159.6f, 161.5f, 134.9f, 22.0f, 20.9f, 233.6f, 134.9f, 22.0f, 20.9f};
+            case "demon": return new float[]{400f, 560f, 188.9f, 108.6f, 188.9f, 293.1f, 188.9f, 165.4f, 132.1f, 17.6f, 17.6f, 235.9f, 132.1f, 17.6f, 17.6f};
+            case "alien": return new float[]{265f, 560f, 208.4f, 36.9f, 232.5f, 230.5f, 232.5f, 94.2f, 138.3f, 22.0f, 20.8f, 172.4f, 138.3f, 22.0f, 20.8f};
         }
         return null;
     }
 
     private static int lidColor(String id) {
         switch (id) {
-            case "photo": return 0xFFBAAE87;
-            case "xmas": return 0xFFD3C3A7;
-            case "alien": return 0xFFC9DD86;
-            case "fat": return 0xFF4A3A2A;
+            case "xmas": return 0xFFE6D8E8;
+            case "angel": return 0xFFFAEEE0;
+            case "demon": return 0xFF20090B;
+            case "alien": return 0xFF63EB2A;
         }
         return 0xFFA8782C;
     }
 
     private Skin(Resources r, String id) {
-        this.id = id;
-        this.pixel = !"photo".equals(id) && !"xmas".equals(id) && !"alien".equals(id) && !"fat".equals(id);
+        float[] m = meta(id);
+        this.pixel = m == null;
+        this.id = pixel ? "pixel" : id;
         if (pixel) {
             w = 268f; h = 508f;
             neckX = 134f; neckY = 178f;
@@ -97,37 +98,37 @@ public class Skin {
             footR = BitmapFactory.decodeResource(r, R.drawable.cat_foot_r);
             return;
         }
-        float[] m = meta(id);
         w = m[0]; h = m[1];
         neckX = w / 2f; neckY = m[2];
         wlx = m[3]; wly = m[4]; wrx = m[5]; wry = m[6];
         eyes = new float[]{m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14]};
-        heightScale = m[15];
-        wings = m[16] > 0.5f;
+        wings = true;
         flapScale = 0.6f;
         lid = lidColor(id);
         switch (id) {
-            case "photo":
-                head = BitmapFactory.decodeResource(r, R.drawable.skin_photo_head);
-                body = BitmapFactory.decodeResource(r, R.drawable.skin_photo_body);
-                wingL = BitmapFactory.decodeResource(r, R.drawable.skin_photo_wingl);
-                wingR = BitmapFactory.decodeResource(r, R.drawable.skin_photo_wingr);
-                break;
             case "xmas":
                 head = BitmapFactory.decodeResource(r, R.drawable.skin_xmas_head);
                 body = BitmapFactory.decodeResource(r, R.drawable.skin_xmas_body);
                 wingL = BitmapFactory.decodeResource(r, R.drawable.skin_xmas_wingl);
                 wingR = BitmapFactory.decodeResource(r, R.drawable.skin_xmas_wingr);
                 break;
-            case "alien":
+            case "angel":
+                head = BitmapFactory.decodeResource(r, R.drawable.skin_angel_head);
+                body = BitmapFactory.decodeResource(r, R.drawable.skin_angel_body);
+                wingL = BitmapFactory.decodeResource(r, R.drawable.skin_angel_wingl);
+                wingR = BitmapFactory.decodeResource(r, R.drawable.skin_angel_wingr);
+                break;
+            case "demon":
+                head = BitmapFactory.decodeResource(r, R.drawable.skin_demon_head);
+                body = BitmapFactory.decodeResource(r, R.drawable.skin_demon_body);
+                wingL = BitmapFactory.decodeResource(r, R.drawable.skin_demon_wingl);
+                wingR = BitmapFactory.decodeResource(r, R.drawable.skin_demon_wingr);
+                break;
+            default: // alien
                 head = BitmapFactory.decodeResource(r, R.drawable.skin_alien_head);
                 body = BitmapFactory.decodeResource(r, R.drawable.skin_alien_body);
                 wingL = BitmapFactory.decodeResource(r, R.drawable.skin_alien_wingl);
                 wingR = BitmapFactory.decodeResource(r, R.drawable.skin_alien_wingr);
-                break;
-            default: // fat
-                head = BitmapFactory.decodeResource(r, R.drawable.skin_fat_head);
-                body = BitmapFactory.decodeResource(r, R.drawable.skin_fat_body);
                 break;
         }
     }

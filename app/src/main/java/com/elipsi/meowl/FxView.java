@@ -62,6 +62,13 @@ public class FxView extends View {
         shadow.setColor(Color.BLACK);
     }
 
+    public void setTheme(Theme t) {
+        fill.setColor(t.speechBg);
+        stroke.setColor(t.speechBorder);
+        bubbleText.setColor(t.speechText);
+        if (bubble != null) say(bubble, bubbleT);
+    }
+
     public void say(String text, float seconds) {
         bubble = text;
         bubbleT = seconds;

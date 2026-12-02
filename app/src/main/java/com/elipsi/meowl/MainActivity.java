@@ -184,20 +184,42 @@ public class MainActivity extends Activity {
         root.addView(hs, fullWidth());
         markSkins();
 
-        // ---- ответы прямо в Meowl ----
-        root.addView(header("Ответы прямо в Meowl"), fullWidth());
+        // ---- нейросеть ----
+        root.addView(header("Нейросеть"), fullWidth());
         TextView aiInfo = new TextView(this);
-        aiInfo.setText("Чтобы Meowl отвечал сам, а не открывал Claude, нужен API-ключ Claude "
-                + "(начинается с sk-ant-). Его берут в консоли Anthropic. Ответы оплачиваются с баланса ключа, "
-                + "отдельно от подписки Claude.");
+        aiInfo.setText("Выбери, кто будет отвечать на вопросы, и вставь его API-ключ. Ключ берут на сайте "
+                + "нейросети (кнопка ниже). Ответы оплачиваются с баланса ключа, отдельно от подписок. "
+                + "У Gemini есть бесплатный лимит. Фото задания понимают все, кроме DeepSeek.");
         aiInfo.setTextSize(14);
         aiInfo.setTextColor(0xFF7A6250);
         aiInfo.setPadding(0, 0, 0, (int) (8 * d));
         root.addView(aiInfo, fullWidth());
 
-        EditText keyEdit = new EditText(this);
-        keyEdit.setText(prefs.getString("apiKey", ""));
-        keyEdit.setHint("sk-ant-...");
+        RadioGroup provs = new RadioGroup(this);
+        String curProv = prefs.getString("provider", "claude");
+        for (Ai.Provider pv : Ai.PROVIDERS) {
+            RadioButton rb = new RadioButton(this);
+            rb.setText(pv.name);
+            rb.setTextSize(16);
+            rb.setTextColor(0xFF2A1E14);
+            rb.setId(View.generateViewId());
+            provs.addView(rb);
+            if (pv.id.equals(curProv)) rb.setChecked(true);
+            rb.setOnCheckedChangeListener((v, on) -> {
+                if (on) {
+                    prefs.edit().putString("provider", pv.id).apply();
+                    showProvider();
+                }
+            });
+        }
+        root.addView(provs, fullWidth());
+
+        keyLabel = new TextView(this);
+        keyLabel.setTextSize(14);
+        keyLabel.setTextColor(0xFF2A1E14);
+        keyLabel.setPadding(0, (int) (8 * d), 0, (int) (4 * d));
+        root.addView(keyLabel, fullWidth());
+        keyEdit = new EditText(this);
         keyEdit.setSingleLine(true);
         keyEdit.setTextSize(15);
         keyEdit.setTextColor(0xFF2A1E14);
@@ -208,36 +230,43 @@ public class MainActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) {
-                prefs.edit().putString("apiKey", e.toString().trim()).apply();
+                if (loadingProvider) return;
+                Ai.Provider pv = Ai.current(prefs);
+                prefs.edit().putString("key_" + pv.id, e.toString().trim()).apply();
             }
         });
         root.addView(keyEdit, fullWidth());
 
-        RadioGroup models = new RadioGroup(this);
-        String[][] ms = {
-                {"claude-opus-5-5", "Opus 5.5 — самый умный"},
-                {"claude-sonnet-5-5", "Sonnet 5.5 — быстрый и дешевле"},
-                {"claude-haiku-5-5", "Haiku 5.5 — самый быстрый и дешёвый"}};
-        String curModel = prefs.getString("model", "claude-opus-5-5");
-        for (String[] m : ms) {
-            RadioButton rb = new RadioButton(this);
-            rb.setText(m[1]);
-            rb.setTextSize(15);
-            rb.setTextColor(0xFF2A1E14);
-            rb.setId(View.generateViewId());
-            models.addView(rb);
-            if (m[0].equals(curModel)) rb.setChecked(true);
-            rb.setOnCheckedChangeListener((v, on) -> {
-                if (on) prefs.edit().putString("model", m[0]).apply();
-            });
-        }
-        root.addView(models, fullWidth());
+        TextView modelLabel = new TextView(this);
+        modelLabel.setText("Модель (можно не трогать):");
+        modelLabel.setTextSize(14);
+        modelLabel.setTextColor(0xFF2A1E14);
+        modelLabel.setPadding(0, (int) (10 * d), 0, (int) (4 * d));
+        root.addView(modelLabel, fullWidth());
+        modelEdit = new EditText(this);
+        modelEdit.setSingleLine(true);
+        modelEdit.setTextSize(15);
+        modelEdit.setTextColor(0xFF2A1E14);
+        modelEdit.setBackground(field());
+        modelEdit.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
+        modelEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) {
+                if (loadingProvider) return;
+                Ai.Provider pv = Ai.current(prefs);
+                prefs.edit().putString("model_" + pv.id, e.toString().trim()).apply();
+            }
+        });
+        root.addView(modelEdit, fullWidth());
 
-        root.addView(button("Где взять ключ?", 0xFFF3E2C7, 0xFF2A1E14, v -> {
+        keyBtn = button("Где взять ключ?", 0xFFF3E2C7, 0xFF2A1E14, v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://console.anthropic.com/settings/keys")));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Ai.current(prefs).keyUrl)));
             } catch (Exception ignored) { }
-        }));
+        });
+        root.addView(keyBtn);
+        showProvider();
 
         TextView how = new TextView(this);
         how.setText("Как играть:\n"
@@ -263,6 +292,24 @@ public class MainActivity extends Activity {
     }
 
     private boolean nameDirty = false;
+    private boolean loadingProvider = false;
+    private TextView keyLabel;
+    private EditText keyEdit, modelEdit;
+    private Button keyBtn;
+
+    private void showProvider() {
+        Ai.Provider pv = Ai.current(prefs);
+        loadingProvider = true;
+        keyLabel.setText("API-ключ " + pv.name + ":");
+        keyEdit.setText(Ai.key(prefs, pv));
+        keyEdit.setHint(pv.keyHint);
+        String m = prefs.getString("model_" + pv.id, "");
+        if (m.isEmpty() && pv.id.equals("claude")) m = prefs.getString("model", "");
+        modelEdit.setText(m);
+        modelEdit.setHint(pv.model);
+        keyBtn.setText("Где взять ключ " + pv.name + "?");
+        loadingProvider = false;
+    }
     private LinearLayout skinRow;
 
     private TextView header(String t) {

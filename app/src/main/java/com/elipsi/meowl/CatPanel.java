@@ -43,7 +43,8 @@ public class CatPanel {
     private TextView stats, title;
     private LinearLayout chatBox;
     private ScrollView scroll;
-    private TextView sendBtn;
+    private TextView sendBtn, provLabel;
+    private Theme t;
 
     public CatPanel(CatService svc, WindowManager wm) {
         this.svc = svc;
@@ -56,6 +57,7 @@ public class CatPanel {
     public void show() {
         if (root != null) { refreshStats(); return; }
         Context c = svc;
+        t = svc.theme();
 
         LinearLayout card = new LinearLayout(c) {
             @Override
@@ -80,20 +82,20 @@ public class CatPanel {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
-        card.setBackground(round(0xFFFFF6EA, 24, 0xFFA8782C));
+        card.setBackground(round(t.bg, 24, t.border));
         int pad = (int) (16 * d);
         card.setPadding(pad, (int) (12 * d), pad, pad);
 
         // шапка
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        title = text("🦉 " + svc.getName(), 20, 0xFF2A1E14, true);
+        title = text(t.emoji + " " + svc.getName(), 20, t.text, true);
         head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView newChat = text("🧹", 20, 0xFF7A6250, false);
+        TextView newChat = text("🧹", 20, t.sub, false);
         newChat.setPadding((int) (8 * d), 0, (int) (8 * d), 0);
         newChat.setOnClickListener(v -> svc.clearChat());
         head.addView(newChat);
-        TextView close = text("✕", 22, 0xFF7A6250, true);
+        TextView close = text("✕", 22, t.sub, true);
         close.setPadding((int) (10 * d), 0, (int) (4 * d), 0);
         close.setOnClickListener(v -> hide());
         head.addView(close);
@@ -107,8 +109,16 @@ public class CatPanel {
         card.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        stats = text("", 13, 0xFF7A6250, false);
-        stats.setPadding(0, (int) (2 * d), 0, (int) (8 * d));
+        provLabel = text("", 13, t.chipText, true);
+        provLabel.setBackground(round(t.chip, 12, 0));
+        provLabel.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
+        provLabel.setOnClickListener(v -> { svc.nextProvider(); refreshStats(); refreshChat(); });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = (int) (4 * d);
+        body.addView(provLabel, plp);
+        stats = text("", 13, t.sub, false);
+        stats.setPadding(0, (int) (6 * d), 0, (int) (8 * d));
         body.addView(stats);
         refreshStats();
 
@@ -120,14 +130,14 @@ public class CatPanel {
         input = new EditText(c);
         input.setHint("Спроси что угодно: ДЗ, задачи, перевод…");
         input.setTextSize(16);
-        input.setTextColor(0xFF2A1E14);
-        input.setHintTextColor(0xFFB0A090);
+        input.setTextColor(t.inputText);
+        input.setHintTextColor(t.hint);
         input.setMinLines(2);
         input.setMaxLines(5);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setBackground(round(0xFFFFFFFF, 14, 0xFFE2CDB0));
+        input.setBackground(round(t.inputBg, 14, t.border));
         input.setPadding((int) (12 * d), (int) (10 * d), (int) (12 * d), (int) (10 * d));
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -139,10 +149,10 @@ public class CatPanel {
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(c);
         for (String[] ch : CHIPS) {
-            TextView t = text(ch[0], 14, 0xFF2A1E14, false);
-            t.setBackground(round(0xFFF3E2C7, 16, 0));
-            t.setPadding((int) (12 * d), (int) (7 * d), (int) (12 * d), (int) (7 * d));
-            t.setOnClickListener(v -> {
+            TextView chip = text(ch[0], 14, t.chipText, false);
+            chip.setBackground(round(t.chip, 16, 0));
+            chip.setPadding((int) (12 * d), (int) (7 * d), (int) (12 * d), (int) (7 * d));
+            chip.setOnClickListener(v -> {
                 input.setText(ch[1]);
                 input.setSelection(input.getText().length());
                 focusInput();
@@ -150,7 +160,7 @@ public class CatPanel {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cp.rightMargin = (int) (6 * d);
-            chips.addView(t, cp);
+            chips.addView(chip, cp);
         }
         hs.addView(chips);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
@@ -159,14 +169,14 @@ public class CatPanel {
         body.addView(hs, hp);
 
         LinearLayout askRow = new LinearLayout(c);
-        sendBtn = button("Спросить ➜", 0xFFD9673F, 0xFFFFFFFF, v -> {
+        sendBtn = button("Спросить ➜", t.accent, t.accentText, v -> {
             String q = input.getText().toString();
             if (q.trim().isEmpty() || svc.busy) return;
             input.setText("");
             hideKeyboard();
             svc.askAi(q, null);
         });
-        TextView photoBtn = button("📷 Фото ДЗ", 0xFFF3E2C7, 0xFF2A1E14, v -> {
+        TextView photoBtn = button("📷 Фото ДЗ", t.chip, t.chipText, v -> {
             String q = input.getText().toString();
             if (svc.busy) return;
             input.setText("");
@@ -184,7 +194,7 @@ public class CatPanel {
         body.addView(askRow, arp);
 
         // игры
-        TextView play = text("Поиграть:", 14, 0xFF2A1E14, true);
+        TextView play = text("Поиграть:", 14, t.text, true);
         play.setPadding(0, (int) (14 * d), 0, 0);
         body.addView(play);
         body.addView(row(
@@ -197,7 +207,7 @@ public class CatPanel {
                 small("🙈 Убрать", "stop")));
 
         // скины
-        TextView skins = text("Скины:", 14, 0xFF2A1E14, true);
+        TextView skins = text("Скины:", 14, t.text, true);
         skins.setPadding(0, (int) (14 * d), 0, (int) (6 * d));
         body.addView(skins);
         HorizontalScrollView ss = new HorizontalScrollView(c);
@@ -210,13 +220,12 @@ public class CatPanel {
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setPadding((int) (6 * d), (int) (6 * d), (int) (6 * d), (int) (6 * d));
-            cell.setBackground(round(id.equals(cur) ? 0xFFFFE1B8 : 0xFFF3E2C7, 14,
-                    id.equals(cur) ? 0xFFD9673F : 0));
+            cell.setBackground(round(t.chip, 14, id.equals(cur) ? t.accent : 0));
             ImageView iv = new ImageView(c);
             iv.setImageResource(Skin.thumbRes(id));
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             cell.addView(iv, new LinearLayout.LayoutParams((int) (64 * d), (int) (72 * d)));
-            TextView nm = text(Skin.NAMES[i], 11, 0xFF2A1E14, false);
+            TextView nm = text(Skin.NAMES[i], 11, t.chipText, false);
             nm.setGravity(Gravity.CENTER);
             cell.addView(nm);
             cell.setOnClickListener(v -> {
@@ -232,7 +241,7 @@ public class CatPanel {
         body.addView(ss);
 
         TextView tip = text("Нажми на " + svc.getName() + " — ударишь. Потяни и отпусти — улетит. "
-                + "Долгое нажатие на ответ — скопировать.", 12, 0xFF9A8470, false);
+                + "Долгое нажатие на ответ — скопировать.", 12, t.sub, false);
         tip.setPadding(0, (int) (10 * d), 0, 0);
         body.addView(tip);
 
@@ -276,9 +285,11 @@ public class CatPanel {
         scroll = null;
         title = null;
         sendBtn = null;
+        provLabel = null;
     }
 
     public void refreshStats() {
+        if (provLabel != null) provLabel.setText("🧠 Отвечает: " + svc.provider().name + "  ⇄");
         if (stats == null) return;
         stats.setText("🐟 Сытость " + Math.round(svc.hunger) + "%   😊 Настроение "
                 + Math.round(svc.mood) + "%   👊 Ударов: " + svc.hits);
@@ -291,8 +302,8 @@ public class CatPanel {
         if (svc.chat.isEmpty() && !svc.busy) {
             String hello = svc.hasKey()
                     ? "Привет! Я " + svc.getName() + ". Напиши вопрос или сфоткай задание — отвечу прямо тут 🦉"
-                    : "Чтобы я отвечала прямо тут, вставь API-ключ Claude в приложении Assistant Meowl "
-                      + "(раздел «Ответы прямо в " + svc.getName() + "»).";
+                    : "Чтобы я отвечала прямо тут, вставь API-ключ нейросети (Claude, ChatGPT, DeepSeek, "
+                      + "Gemini…) в приложении Assistant Meowl, раздел «Нейросеть».";
             chatBox.addView(bubble(hello, false, true));
         }
         for (String[] m : svc.chat) {
@@ -311,12 +322,12 @@ public class CatPanel {
     }
 
     private View bubble(String txt, boolean mine, boolean sys) {
-        TextView t = text(txt, 15, sys ? 0xFF7A6250 : 0xFF2A1E14, false);
-        t.setBackground(round(mine ? 0xFFFFD9B0 : (sys ? 0xFFF7EBDA : 0xFFFFFFFF), 14,
-                mine || sys ? 0 : 0xFFE2CDB0));
-        t.setPadding((int) (12 * d), (int) (9 * d), (int) (12 * d), (int) (9 * d));
-        t.setLineSpacing(2 * d, 1f);
-        t.setOnLongClickListener(v -> {
+        int bg = mine ? t.bubbleUser : (sys ? t.bubbleSys : t.bubbleBot);
+        TextView b = text(txt, 15, sys ? t.sub : ink(bg), false);
+        b.setBackground(round(bg, 14, mine || sys ? 0 : t.border));
+        b.setPadding((int) (12 * d), (int) (9 * d), (int) (12 * d), (int) (9 * d));
+        b.setLineSpacing(2 * d, 1f);
+        b.setOnLongClickListener(v -> {
             try {
                 ClipboardManager cm = (ClipboardManager) svc.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Meowl", txt));
@@ -329,7 +340,7 @@ public class CatPanel {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (mine) p.leftMargin = (int) (40 * d); else p.rightMargin = (int) (20 * d);
-        wrap.addView(t, p);
+        wrap.addView(b, p);
         LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wp.topMargin = (int) (6 * d);
@@ -382,10 +393,15 @@ public class CatPanel {
         return b;
     }
 
+    private static int ink(int bg) {
+        int r = (bg >> 16) & 0xFF, g = (bg >> 8) & 0xFF, bl = bg & 0xFF;
+        return (0.299 * r + 0.587 * g + 0.114 * bl) > 150 ? 0xFF2A1E14 : 0xFFF5F0F0;
+    }
+
     private TextView small(String s, String action) {
-        TextView b = text(s, 14, 0xFF2A1E14, true);
+        TextView b = text(s, 14, t.chipText, true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(round(0xFFF3E2C7, 14, 0));
+        b.setBackground(round(t.chip, 14, 0));
         b.setOnClickListener(v -> {
             hide();
             svc.doAction(action);
